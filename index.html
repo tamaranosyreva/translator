@@ -517,11 +517,12 @@
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-let rec          = null;
-let active       = false;   // user wants listening
-let listening    = false;   // recognition.start() called
-let translating  = false;
-let history      = [];
+let rec             = null;
+let active          = false;   // user wants listening
+let listening       = false;   // recognition.start() called
+let translating     = false;
+let lastInterim     = '';      // accumulated interim text (iOS never sends isFinal)
+let history         = [];
 
 // ── Init ────────────────────────────────────────────────────────────────────
 function init() {
@@ -582,9 +583,11 @@ function buildRec() {
             else interim += t;
         }
         if (final.trim()) {
+            lastInterim = '';
             setEs(final.trim(), false);
             translate(final.trim());
         } else if (interim) {
+            lastInterim = interim;
             setEs(interim, true);
         }
     };
@@ -598,13 +601,20 @@ function buildRec() {
             updateBtn();
             return;
         }
-        // 'no-speech', 'aborted', network — just restart if user still wants
-        scheduleRestart();
+        if (e.error !== 'aborted') scheduleRestart();
     };
 
     rec.onend = () => {
         listening = false;
-        scheduleRestart();
+        // iOS Safari never fires isFinal — translate whatever was accumulated
+        if (lastInterim.trim() && !translating) {
+            const text = lastInterim.trim();
+            lastInterim = '';
+            setEs(text, false);
+            translate(text);
+        } else {
+            scheduleRestart();
+        }
     };
 }
 
@@ -616,8 +626,8 @@ function scheduleRestart() {
 }
 
 function startRec() {
-    if (!rec) buildRec();
     if (listening) return;
+    buildRec(); // iOS Safari requires a fresh instance each time
     try { rec.start(); } catch (_) {
         setTimeout(() => { if (active && !listening) startRec(); }, 600);
     }
