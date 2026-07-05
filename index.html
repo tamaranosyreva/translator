@@ -433,51 +433,14 @@
 </head>
 <body>
 
-<!-- ══ Setup ══ -->
-<div id="setup-screen">
-    <div class="setup-icon">🔑</div>
-    <div class="setup-title">Введи API ключ</div>
-    <div class="setup-desc">
-        Переводчик использует Claude AI. Нужен бесплатный ключ от Anthropic.
-    </div>
-
-    <div class="steps">
-        <div class="step">
-            <div class="step-num">1</div>
-            <div class="step-text">Открой <strong><a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a></strong> и войди в аккаунт</div>
-        </div>
-        <div class="step">
-            <div class="step-num">2</div>
-            <div class="step-text">В левом меню нажми <strong>API Keys</strong></div>
-        </div>
-        <div class="step">
-            <div class="step-num">3</div>
-            <div class="step-text">Нажми <strong>Create Key</strong>, скопируй и вставь сюда</div>
-        </div>
-    </div>
-
-    <div class="api-input-wrap">
-        <input
-            type="password"
-            id="api-key-input"
-            class="api-input"
-            placeholder="sk-ant-api03-..."
-            autocomplete="off"
-            autocorrect="off"
-            autocapitalize="none"
-            spellcheck="false"
-        >
-        <button class="toggle-visibility" onclick="toggleKeyVisibility()">👁</button>
-    </div>
-    <button class="btn-primary" onclick="saveKey()">Сохранить и начать →</button>
-</div>
+<!-- ══ Setup убран — перевод бесплатный, ключ не нужен ══ -->
 
 <!-- ══ Main ══ -->
 <div id="main-screen">
     <div class="header">
         <div class="header-badge">🇪🇸 → 🇷🇺</div>
         <div class="header-title">Переводчик</div>
-        <button class="settings-btn" onclick="showSetup()" title="Настройки">⚙️</button>
+        <div style="width:32px"></div>
     </div>
 
     <div class="scroll-area" id="scroll-area">
@@ -530,36 +493,7 @@ function init() {
         alert('Ваш браузер не поддерживает распознавание речи.\nИспользуйте Safari на iPhone.');
         return;
     }
-    localStorage.getItem('claude_key') ? showMain() : showSetup();
-}
-
-// ── Screens ─────────────────────────────────────────────────────────────────
-function showSetup() {
-    stopAll();
-    document.getElementById('setup-screen').classList.add('active');
-    document.getElementById('main-screen').classList.remove('active');
-    const k = localStorage.getItem('claude_key');
-    if (k) document.getElementById('api-key-input').value = k;
-}
-
-function showMain() {
-    document.getElementById('setup-screen').classList.remove('active');
     document.getElementById('main-screen').classList.add('active');
-}
-
-function saveKey() {
-    const k = document.getElementById('api-key-input').value.trim();
-    if (!k.startsWith('sk-')) {
-        toast('Ключ должен начинаться с sk-', true);
-        return;
-    }
-    localStorage.setItem('claude_key', k);
-    showMain();
-}
-
-function toggleKeyVisibility() {
-    const inp = document.getElementById('api-key-input');
-    inp.type = inp.type === 'password' ? 'text' : 'password';
 }
 
 // ── Speech recognition ───────────────────────────────────────────────────────
@@ -651,53 +585,31 @@ function toggleListening() {
     }
 }
 
-// ── Translation ──────────────────────────────────────────────────────────────
+// ── Translation (MyMemory — бесплатно, работает из браузера) ─────────────────
 async function translate(text) {
-    const key = localStorage.getItem('claude_key');
-    if (!key) { showSetup(); return; }
-
     translating = true;
     setStatus('translating');
 
     try {
-        const res = await fetch('https://api.anthropic.com/v1/messages', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'x-api-key': key,
-                'anthropic-version': '2023-06-01',
-                'anthropic-dangerous-allow-browser': 'true',
-            },
-            body: JSON.stringify({
-                model: 'claude-haiku-4-5-20251001',
-                max_tokens: 512,
-                system: 'Ты переводчик с испанского на русский. Отвечай только переводом — никаких пояснений и кавычек.',
-                messages: [{ role: 'user', content: text }],
-            }),
-        });
+        const url = 'https://api.mymemory.translated.net/get?q='
+            + encodeURIComponent(text) + '&langpair=es|ru';
 
-        if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            if (res.status === 401 || res.status === 403) {
-                toast('Неверный API ключ.\nОбнови его в настройках ⚙️', true);
-                localStorage.removeItem('claude_key');
-                stopAll();
-                setTimeout(showSetup, 1500);
-                return;
-            }
-            throw new Error(`Ошибка ${res.status}: ${err.error?.message || JSON.stringify(err)}`);
-        }
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Ошибка сети: ${res.status}`);
 
         const data = await res.json();
-        const ru   = data.content[0]?.text?.trim();
-        if (!ru) throw new Error('Пустой ответ от API');
+        if (data.responseStatus !== 200) {
+            throw new Error(data.responseDetails || 'Ошибка перевода');
+        }
+
+        const ru = data.responseData?.translatedText?.trim();
+        if (!ru) throw new Error('Пустой ответ');
 
         setRu(ru);
         addHistory(text, ru);
 
     } catch (err) {
-        const msg = err.message || String(err);
-        toast(msg.length > 120 ? msg.slice(0, 120) + '…' : msg, true);
+        toast(err.message || String(err), true);
     } finally {
         translating = false;
         if (active) {
