@@ -481,10 +481,11 @@
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 let rec             = null;
-let active          = false;   // user wants listening
-let listening       = false;   // recognition.start() called
+let active          = false;
+let listening       = false;
 let translating     = false;
-let lastInterim     = '';      // accumulated interim text (iOS never sends isFinal)
+let lastInterim     = '';
+let debounceTimer   = null;    // translate after pause in speech
 let history         = [];
 
 // ── Init ────────────────────────────────────────────────────────────────────
@@ -517,17 +518,29 @@ function buildRec() {
             else interim += t;
         }
         if (final.trim()) {
+            clearTimeout(debounceTimer);
             lastInterim = '';
             setEs(final.trim(), false);
             translate(final.trim());
         } else if (interim) {
             lastInterim = interim;
             setEs(interim, true);
+            // Переводим через 700мс паузы в речи
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                if (lastInterim.trim() && !translating) {
+                    const text = lastInterim.trim();
+                    lastInterim = '';
+                    setEs(text, false);
+                    translate(text);
+                }
+            }, 700);
         }
     };
 
     rec.onerror = (e) => {
         listening = false;
+        clearTimeout(debounceTimer);
         if (e.error === 'not-allowed') {
             toast('Нет доступа к микрофону — разреши в настройках Safari', true);
             active = false;
@@ -540,7 +553,7 @@ function buildRec() {
 
     rec.onend = () => {
         listening = false;
-        // iOS Safari never fires isFinal — translate whatever was accumulated
+        clearTimeout(debounceTimer);
         if (lastInterim.trim() && !translating) {
             const text = lastInterim.trim();
             lastInterim = '';
