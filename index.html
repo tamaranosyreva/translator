@@ -485,7 +485,8 @@ let active          = false;
 let listening       = false;
 let translating     = false;
 let lastInterim     = '';
-let debounceTimer   = null;    // translate after pause in speech
+let debounceTimer   = null;
+let forceEndTimer   = null;   // принудительно заканчиваем сессию каждые 3с
 let history         = [];
 
 // ── Init ────────────────────────────────────────────────────────────────────
@@ -508,6 +509,10 @@ function buildRec() {
     rec.onstart = () => {
         listening = true;
         setStatus('listening');
+        // iOS не даёт interim results — принудительно заканчиваем через 3с
+        forceEndTimer = setTimeout(() => {
+            if (listening) try { rec.stop(); } catch(_) {}
+        }, 3000);
     };
 
     rec.onresult = (e) => {
@@ -539,8 +544,9 @@ function buildRec() {
     };
 
     rec.onerror = (e) => {
-        listening = false;
+        clearTimeout(forceEndTimer);
         clearTimeout(debounceTimer);
+        listening = false;
         if (e.error === 'not-allowed') {
             toast('Нет доступа к микрофону — разреши в настройках Safari', true);
             active = false;
@@ -552,8 +558,9 @@ function buildRec() {
     };
 
     rec.onend = () => {
-        listening = false;
+        clearTimeout(forceEndTimer);
         clearTimeout(debounceTimer);
+        listening = false;
         if (lastInterim.trim() && !translating) {
             const text = lastInterim.trim();
             lastInterim = '';
@@ -583,6 +590,8 @@ function startRec() {
 function stopAll() {
     active = false;
     listening = false;
+    clearTimeout(forceEndTimer);
+    clearTimeout(debounceTimer);
     if (rec) { try { rec.abort(); } catch (_) {} rec = null; }
     setStatus('idle');
     updateBtn();
